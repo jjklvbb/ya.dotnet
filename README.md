@@ -159,6 +159,87 @@ Redis используется только как вспомогательно�
 
 TTL выбраны с учётом допустимой актуальности данных: для карточки мероприятия предусмотрена активная инвалидация, а для рейтинга — короткий срок жизни записи.
 
+
+## Наблюдаемость (Sprint 11)
+
+Для мониторинга и диагностики микросервисов Users, Events и Bookings используется стек OpenTelemetry, Prometheus, Jaeger, Grafana и Serilog.
+
+### Инструменты
+
+| Инструмент | Назначение |
+|---|---|
+| OpenTelemetry | Сбор метрик и распределённых трейсов |
+| Prometheus | Сбор и хранение метрик сервисов |
+| Jaeger | Просмотр трейсов HTTP- и SQL-запросов |
+| Grafana | Визуализация технических метрик |
+| Serilog | Структурированное логирование в формате JSON |
+
+Во всех трёх API настроена автоматическая инструментация ASP.NET Core, HttpClient, EF Core и среды выполнения .NET.
+
+Метрики экспортируются через `/metrics`. Prometheus опрашивает сервисы каждые 15 секунд.
+
+Трейсы передаются в Jaeger по протоколу OTLP (gRPC). Каждому сервису назначено отдельное имя: `users-service`, `events-service`, `bookings-service`.
+
+Логи выводятся в консоль контейнеров в компактном JSON-формате.
+
+### Запуск
+
+Для запуска требуется Docker Desktop.
+
+В корне репозитория необходимо создать `.env` с переменной `JWT_SECRET`, как описано в разделе «Запуск».
+
+```bash
+docker compose up -d --build
+docker compose ps
+```
+
+После запуска доступны:
+
+| Компонент | Адрес |
+|---|---|
+| Prometheus | http://localhost:9090 |
+| Prometheus Targets | http://localhost:9090/targets |
+| Jaeger | http://localhost:16686 |
+| Grafana | http://localhost:3000 |
+| Users API — метрики | http://localhost:5101/metrics |
+| Events API — метрики | http://localhost:5102/metrics |
+| Bookings API — метрики | http://localhost:5103/metrics |
+
+Grafana: первоначальный логин `admin`, пароль `admin` (если не изменён).
+
+В Grafana необходимо добавить источник данных Prometheus с адресом `http://prometheus:9090`.
+
+### Дашборд Grafana
+
+Дашборд `Event Booking — Observability` содержит четыре панели для Events API:
+
+- **RPS** — количество HTTP-запросов в секунду.
+- **Latency p95** — 95-й перцентиль времени ответа.
+- **Error Rate** — процент HTTP-ответов 5xx.
+- **Active Requests** — количество запросов в обработке.
+
+JSON дашборда сохранён в файле `grafana-dashboard.json` в корне репозитория.
+
+Для импорта откройте Grafana → Dashboards → New → Import, загрузите JSON-файл и выберите источник данных Prometheus.
+
+### Проверка наблюдаемости
+
+1. Откройте Prometheus → Status → Targets. Все три сервиса должны иметь статус `UP`.
+2. Выполните HTTP-запросы через Swagger или API.
+3. В Jaeger выберите нужный сервис и найдите трейсы. Для операций с PostgreSQL можно просмотреть вложенные SQL-спаны.
+4. В Grafana откройте дашборд и проверьте отображение метрик.
+5. Для просмотра JSON-логов выполните:
+
+```bash
+docker compose logs events-api --tail=30
+docker compose logs users-api --tail=30
+docker compose logs bookings-api --tail=30
+```
+
+Конфигурация сбора метрик хранится в `prometheus.yml`, а контейнеры мониторинга описаны в `docker-compose.yml`.
+
+Стек предназначен для локального учебного использования. Пароль Grafana по умолчанию и параметры инфраструктуры не предназначены для эксплуатации в production.
+
 ## Проверка работы
 
 1. Через Users зарегистрируйте администратора и выполните вход.
